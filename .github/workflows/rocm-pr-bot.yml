@@ -84,7 +84,6 @@ permissions:
 # Avoid two runs racing on the same PR's comment/label (e.g. fast pushes).
 # Use a distinct prefix from the caller workflow to prevent a concurrency
 # deadlock — GitHub kills both if caller and callee share the same group name.
-#
 # For workflow_run events, `github.event.pull_request.number` is empty, so we
 # fall back to `github.event.workflow_run.pull_requests[0].number`. GitHub
 # populates this array for workflow_run events triggered by pull_request
