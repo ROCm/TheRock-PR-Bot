@@ -30,6 +30,15 @@ on:
         required: false
         type: string
         default: ""
+      pr_number_override:
+        description: >-
+          PR number to run the bot against. Used when triggered via
+          workflow_dispatch from a caller repo so maintainers can manually
+          retrigger the bot against a specific PR from the Actions UI.
+          Ignored on pull_request_target and workflow_run events.
+        required: false
+        type: string
+        default: ""
     secrets:
       ROCM_PR_BOT_APPID:
         required: false
@@ -75,8 +84,15 @@ permissions:
 # Avoid two runs racing on the same PR's comment/label (e.g. fast pushes).
 # Use a distinct prefix from the caller workflow to prevent a concurrency
 # deadlock — GitHub kills both if caller and callee share the same group name.
+#
+# For workflow_run events, `github.event.pull_request.number` is empty, so we
+# fall back to `github.event.workflow_run.pull_requests[0].number`. GitHub
+# populates this array for workflow_run events triggered by pull_request
+# workflows, giving us a stable PR-level key that serialises multiple
+# completions for the same PR (e.g. two rapid pushes both triggering pre-commit)
+# rather than letting them race under different head_sha keys.
 concurrency:
-  group: rocm-pr-bot-callee-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.workflow_run.head_sha }}
+  group: rocm-pr-bot-callee-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 
@@ -131,10 +147,15 @@ jobs:
           exit 1
 
       # SECURITY: check out the TRUSTED central bot code, NEVER the PR head.
+      # When callers pin this workflow at a commit SHA via `uses: ...@<SHA>`,
+      # `github.workflow_sha` is that same SHA — so policy_check.py and
+      # policy.yml are always from the pinned commit, not from whatever HEAD of
+      # `main` happens to be at runtime. Callers that want a different ref
+      # (e.g. a test branch) can still pass `bot_ref` explicitly to override.
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           repository: ${{ inputs.bot_repository || 'ROCm/TheRock-PR-Bot' }}
-          ref: ${{ inputs.bot_ref || 'main' }}
+          ref: ${{ inputs.bot_ref || github.workflow_sha }}
           token: ${{ steps.bot-repo-token.outputs.token || github.token }}
           path: rocm_pr_bot
           persist-credentials: false
@@ -178,7 +199,7 @@ jobs:
           MUTATE_PR: ${{ steps.app-secrets.outputs.available }}
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.event.repository.name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number_override }}
           SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
           REQUIRED_CHECK_RUNS: ${{ inputs.required_check_runs }}
         run: python policy_check.py
