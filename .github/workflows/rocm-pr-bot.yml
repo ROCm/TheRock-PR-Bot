@@ -1,3 +1,12 @@
+# Copyright Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: MIT
+#
+# Reusable (callee) workflow: enforces ROCm PR policy by posting a results
+# table comment, managing the "Not ready to Review" label, and tracking
+# required check-run status. Called by caller repos via `uses:` at a pinned
+# SHA. See docs/ROCM_PR_BOT_FAQ.md for setup and configuration details.
+# Refs:
+# https://github.com/ROCm/TheRock-PR-Bot/tree/main/docs/ROCM_PR_BOT_FAQ.md
 name: ROCm PR Bot
 
 on:
@@ -63,10 +72,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited]
 
   # Re-run when the required check workflow finishes so the results table flips
-  # from ⏳ Pending to ✅/❌ — without the bot ever waiting or polling. We use
+  # from Pending to Pass/Fail — without the bot ever waiting or polling. We use
   # `workflow_run` (NOT `check_run`): GitHub deliberately suppresses `check_run`
   # re-triggers for checks created by Actions' GITHUB_TOKEN (recursion guard),
-  # so the table would otherwise stay ⏳ until a human pushes/edits the PR.
+  # so the table would otherwise stay pending until a human pushes/edits the PR.
   # `workflow_run` is not suppressed; the script resolves the PR from the head
   # SHA. The watched name must match the pre-commit workflow's `name:`.
   workflow_run:
