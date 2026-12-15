@@ -284,15 +284,30 @@ def iter_pr_files(
 
 
 def get_check_runs(owner: str, repo: str, sha: str, token: str) -> list[dict[str, Any]]:
-    """Return the list of check-runs associated with a commit SHA."""
-    data = gh_get(
-        f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}/check-runs?per_page=100",
-        token,
-    )
-    if not isinstance(data, dict):
-        raise TypeError("Unexpected check-runs payload")
-    runs = data.get("check_runs", [])
-    return runs if isinstance(runs, list) else []
+    """Return every check-run associated with a commit SHA, transparently paginating.
+
+    The endpoint returns at most 100 check-runs per page, newest first, and a
+    commit that runs a full CI can have more than that. Pages are read until
+    `total_count` runs have been collected or a page comes back empty.
+    """
+    runs: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        data = gh_get(
+            f"https://api.github.com/repos/{owner}/{repo}/commits/{sha}/check-runs"
+            f"?per_page=100&page={page}",
+            token,
+        )
+        if not isinstance(data, dict):
+            raise TypeError("Unexpected check-runs payload")
+        page_runs = data.get("check_runs", [])
+        if not isinstance(page_runs, list) or not page_runs:
+            return runs
+        runs.extend(page_runs)
+        total = data.get("total_count")
+        if isinstance(total, int) and len(runs) >= total:
+            return runs
+        page += 1
 
 
 # Whether the repo RUNS pre-commit in CI is decided by the presence of this

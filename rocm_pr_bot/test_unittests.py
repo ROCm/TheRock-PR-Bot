@@ -616,6 +616,67 @@ class ResolvePrNumberFromShaTests(unittest.TestCase):
             self.assertIsNone(pc.resolve_pr_number_from_sha("o", "r", "abc", "tok"))
 
 
+# ----------------------------- check-run fetching ----------------------------
+
+
+class GetCheckRunsTests(unittest.TestCase):
+    """Cover get_check_runs pagination of the Check Runs API."""
+
+    @staticmethod
+    def _runs(first_id: int, count: int) -> list[dict[str, Any]]:
+        return [
+            {"id": i, "name": f"check-{i}", "conclusion": "success"}
+            for i in range(first_id, first_id + count)
+        ]
+
+    def _get(self, pages: list[Any]) -> tuple[list[dict[str, Any]], mock.Mock]:
+        with mock.patch.object(pc, "gh_get", side_effect=pages) as gh_get:
+            runs = pc.get_check_runs("o", "r", "deadbeef", "tok")
+        return runs, gh_get
+
+    def test_single_page(self) -> None:
+        """A response holding every run needs no second request."""
+        runs, gh_get = self._get([{"total_count": 2, "check_runs": self._runs(1, 2)}])
+        self.assertEqual([r["id"] for r in runs], [1, 2])
+        self.assertEqual(gh_get.call_count, 1)
+
+    def test_reads_every_page(self) -> None:
+        """Runs past the first 100 are read from the following pages."""
+        runs, gh_get = self._get(
+            [
+                {"total_count": 201, "check_runs": self._runs(1, 100)},
+                {"total_count": 201, "check_runs": self._runs(101, 100)},
+                {"total_count": 201, "check_runs": self._runs(201, 1)},
+            ]
+        )
+        self.assertEqual([r["id"] for r in runs], list(range(1, 202)))
+        self.assertEqual(gh_get.call_count, 3)
+        for page, call in enumerate(gh_get.call_args_list, start=1):
+            self.assertIn(f"page={page}", call.args[0])
+
+    def test_stops_on_empty_page(self) -> None:
+        """An empty page ends the read even if total_count says otherwise."""
+        runs, gh_get = self._get(
+            [
+                {"total_count": 150, "check_runs": self._runs(1, 100)},
+                {"total_count": 150, "check_runs": []},
+            ]
+        )
+        self.assertEqual(len(runs), 100)
+        self.assertEqual(gh_get.call_count, 2)
+
+    def test_no_check_runs(self) -> None:
+        """A commit with no check-runs yields an empty list."""
+        runs, gh_get = self._get([{"total_count": 0, "check_runs": []}])
+        self.assertEqual(runs, [])
+        self.assertEqual(gh_get.call_count, 1)
+
+    def test_unexpected_payload_raises(self) -> None:
+        """A payload that isn't a JSON object raises TypeError."""
+        with self.assertRaises(TypeError):
+            self._get([["not", "a", "dict"]])
+
+
 # ----------------------------- required checks -------------------------------
 
 
