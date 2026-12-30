@@ -267,19 +267,22 @@ def iter_pr_files(
     Each yielded dict includes keys such as `filename`, `status`, `additions`,
     `deletions`, and `changes`.
     """
+    # GitHub can time out generating a page of 100 large generated diffs.
+    per_page = 25
     page = 1
     while True:
         data = gh_get(
-            f"https://api.github.com/repos/{owner}/{repo}/pulls/{pr_number}/files?per_page=100&page={page}",
+            f"https://api.github.com/repos/{owner}/{repo}/pulls/{pr_number}/files"
+            f"?per_page={per_page}&page={page}",
             token,
         )
         if not isinstance(data, list):
             raise TypeError("Unexpected PR files payload")
-        if not data:
-            return
         for item in data:
             if isinstance(item, dict):
                 yield item
+        if len(data) < per_page:
+            return
         page += 1
 
 

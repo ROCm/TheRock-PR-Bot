@@ -31,6 +31,27 @@ sys.path.insert(0, str(BOT_DIR))
 
 import policy_check as pc
 
+
+class TestPrFilesPagination(unittest.TestCase):
+    def test_reads_small_pages_including_the_last_partial_page(self):
+        files = [{"filename": f"file-{n}.yaml"} for n in range(51)]
+        with mock.patch.object(
+            pc, "gh_get", side_effect=[files[:25], files[25:50], files[50:]]
+        ) as get:
+            self.assertEqual(list(pc.iter_pr_files("org", "repo", 7, "token")), files)
+        url = "https://api.github.com/repos/org/repo/pulls/7/files?per_page=25"
+        self.assertEqual(
+            get.call_args_list,
+            [mock.call(f"{url}&page={page}", "token") for page in (1, 2, 3)],
+        )
+
+    def test_does_not_treat_a_failed_page_as_the_end(self):
+        with mock.patch.object(
+            pc, "gh_get", side_effect=[[{}] * 25, RuntimeError("HTTP 422")]
+        ), self.assertRaisesRegex(RuntimeError, "HTTP 422"):
+            list(pc.iter_pr_files("org", "repo", 7, "token"))
+
+
 # ----------------------------- helpers ---------------------------------------
 
 _ISSUE_PATTERNS = [
